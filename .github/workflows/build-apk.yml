@@ -1,94 +1,71 @@
-name: Build APK BLACK METAL
+
+name: Build BLACK METAL APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
 jobs:
-  build-apk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      GODOT_VERSION: "4.3"
+  build:
+    runs-on: ubuntu-22.04
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Install Godot 4.3 dan export templates
+      - name: Setup Android SDK
+  uses: android-actions/setup-android@v4
+  with:
+    accept-android-sdk-licenses: true
+    log-accepted-android-sdk-licenses: false
+    packages: ''
+
+      - name: Install Android Packages
         run: |
-          set -e
-          mkdir -p "$HOME/godot-dl"
-          cd "$HOME/godot-dl"
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fL --retry 5 --retry-delay 5 -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          curl -fL --retry 5 --retry-delay 5 -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          unzip -q godot.zip
-          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
-          unzip -q templates.tpz
-          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
-          godot --version
+          sdkmanager "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;23.2.8568313"
 
-      - name: Siapkan Android SDK
+      - name: Setup Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Configure Android
         run: |
-          set -e
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$SDKM"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platform-tools" "build-tools;34.0.0" "platforms;android-34"
-
-      - name: Buat debug keystore
-        run: |
-          set -e
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/debug.keystore" \
-            -storepass android -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
-
-      - name: Atur Godot editor settings
-        run: |
-          set -e
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres" << SETTINGS
-          [gd_resource type="EditorSettings" format=3]
-
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
           [resource]
           export/android/java_sdk_path = "$JAVA_HOME"
           export/android/android_sdk_path = "$ANDROID_HOME"
-          SETTINGS
-          sed -i 's/^[[:space:]]*//' "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
-          cat "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+          EOF
 
-      - name: Import project
-        run: |
-          godot --headless --path . --import || true
-          godot --headless --path . --import || true
-          test -d .godot
+      - name: Import Project
+        run: godot --headless --editor --path BlackMetal --quit
 
-      - name: Export APK
+      - name: Build APK
         run: |
-          mkdir -p build
-          godot --headless --path . --export-debug "Android" build/BlackMetal.apk
-          test -f build/BlackMetal.apk
-          ls -la build
+          mkdir -p BlackMetal/build
+          godot --headless --path BlackMetal \
+            --export-debug "Android" \
+            BlackMetal/build/BLACK_METAL.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: BLACK_METAL_APK
-          path: build/BlackMetal.apk
+          name: BLACK-METAL-APK
+          path: BlackMetal/build/BLACK_METAL.apk
           if-no-files-found: error
           
